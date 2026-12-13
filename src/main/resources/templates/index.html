@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>TextLens — word-frequency document comparison</title>
+  <meta name="description" content="Compare 2 to 10 documents by word frequency, see the passages they share, and keep a history of reports.">
+  <meta name="theme-color" content="#f4f6f9">
+  <script>
+    /* Apply the saved or system colour theme before first paint to avoid a flash. */
+    (function () {
+      var theme = null;
+      try { theme = localStorage.getItem('textlens.theme'); } catch (e) {}
+      if (theme !== 'light' && theme !== 'dark') {
+        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      document.documentElement.setAttribute('data-theme', theme);
+    })();
+    /* Apply the saved text size (Display panel) before first paint. */
+    (function () {
+      try {
+        var size = parseFloat(localStorage.getItem('textlens.textSize'));
+        if (size >= 0.5 && size <= 3) document.documentElement.style.fontSize = (size * 100) + '%';
+      } catch (e) {}
+    })();
+    /* If the current stylesheet did not load, the page was opened as a file, or the browser reused an
+       old cached copy. Explain how to fix it instead of showing a broken page. */
+    window.addEventListener('load', function () {
+      var mark = window.getComputedStyle(document.documentElement).getPropertyValue('--hl');
+      if (mark && mark.trim()) return;
+      var el = function (tag, css, text) {
+        var node = document.createElement(tag);
+        if (css) node.style.cssText = css;
+        if (text) node.textContent = text;
+        return node;
+      };
+      for (var i = 0; i !== document.body.children.length; i++) document.body.children[i].style.display = 'none';
+      var box = el('div', 'max-width:640px;margin:48px auto;padding:24px 28px;font:16px/1.6 system-ui,sans-serif;color:#16233b;background:#fff;border:2px solid #b8382a;border-radius:12px');
+      box.setAttribute('role', 'alert');
+      box.appendChild(el('h1', 'font-size:22px;margin:0 0 8px', 'The page’s styles and scripts didn’t load'));
+      box.appendChild(el('p', 'margin:0 0 8px', 'If the address bar shows localhost, your browser is using old saved files: press Ctrl + Shift + R (Cmd + Shift + R on a Mac) to reload.'));
+      box.appendChild(el('p', 'margin:0 0 12px', 'If you opened index.html as a file, TextLens has to be opened through its server instead:'));
+      var steps = el('ol', 'margin:0;padding-left:20px');
+      steps.appendChild(el('li', '', 'Start the app: run "mvn spring-boot:run" in the project folder, or run PlagiarismApplication.java from your IDE.'));
+      steps.appendChild(el('li', '', 'Wait for "Started PlagiarismApplication" in the console.'));
+      var open = el('li', '', 'Open ');
+      var link = el('a', 'color:#2f6bff', 'http://localhost:8080');
+      link.href = 'http://localhost:8080';
+      open.appendChild(link);
+      steps.appendChild(open);
+      box.appendChild(steps);
+      document.body.appendChild(box);
+    });
+  </script>
+  <link rel="icon" type="image/svg+xml" th:href="@{/favicon.svg}" href="/favicon.svg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..800&amp;family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&amp;display=swap">
+  <!-- ?v= changes the address whenever the files change, so browsers never reuse an old cached copy. -->
+  <link rel="stylesheet" th:href="@{/css/style.css?v=2.2}" href="/css/style.css?v=2.2">
+  <link rel="stylesheet" media="print" th:href="@{/css/print.css?v=2.2}" href="/css/print.css?v=2.2">
+</head>
+<body>
+<!-- Icon sprite: referenced with <use href="#i-name"> -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+  <defs>
+    <symbol id="i-compare" viewBox="0 0 24 24"><rect x="3" y="4" width="11" height="15" rx="1.5"/><rect x="10" y="6" width="11" height="15" rx="1.5"/></symbol>
+    <symbol id="i-reports" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></symbol>
+    <symbol id="i-method" viewBox="0 0 24 24"><path d="M5 4h10l4 4v12H5z"/><path d="M15 4v4h4M8.5 13h7M8.5 16.5h5"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></symbol>
+    <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h1M10.5 10h1M14.5 10h1M6.5 14h11"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v4h14v-4"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5.5A1.5 1.5 0 0 0 14.5 4h-9A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8"/></symbol>
+    <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2"/><rect x="7" y="14" width="10" height="6"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4z"/><path d="M12 10v4.5M12 17v.5"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5.5M12 7.5v.5"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3.5h8l4 4v13H6z"/><path d="M14 3.5v4h4"/></symbol>
+    <symbol id="i-pair" viewBox="0 0 24 24"><circle cx="8" cy="12" r="5"/><circle cx="16" cy="12" r="5"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24"><path d="M4 17h16M7 17V9M12 17V5M17 17v-5"/></symbol>
+  </defs>
+</svg>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="appbar">
+  <a class="brand" href="#/compare" aria-label="TextLens home">
+    <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+      <rect x="3" y="5" width="16" height="22" rx="2" class="brand-sheet"/>
+      <rect x="13" y="5" width="16" height="22" rx="2" class="brand-sheet"/>
+      <rect x="13" y="12" width="6" height="4" class="brand-hl"/>
+      <rect x="13" y="18" width="6" height="3" class="brand-hl"/>
+    </svg>
+    <span data-text="brand">TextLens</span>
+  </a>
+  <nav class="nav" aria-label="Main">
+    <a href="#/compare" data-nav="compare"><svg class="icon" aria-hidden="true"><use href="#i-compare"/></svg><span>Compare</span></a>
+    <a href="#/reports" data-nav="reports"><svg class="icon" aria-hidden="true"><use href="#i-reports"/></svg><span>Reports</span><span class="nav-count" id="navReportCount" hidden></span></a>
+    <a href="#/evaluate" data-nav="evaluate"><svg class="icon" aria-hidden="true"><use href="#i-scale"/></svg><span>Evaluate</span></a>
+    <a href="#/method" data-nav="method"><svg class="icon" aria-hidden="true"><use href="#i-method"/></svg><span>Method</span></a>
+  </nav>
+  <div class="appbar-actions">
+    <button type="button" class="icon-btn text-btn" id="displayBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="displayPanel" title="Text size and page text">Aa</button>
+    <button type="button" class="icon-btn" id="shortcutsBtn" aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)"><svg class="icon" aria-hidden="true"><use href="#i-keyboard"/></svg></button>
+    <button type="button" class="icon-btn" id="themeToggle" aria-label="Switch to dark theme" title="Switch theme (D)"><svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg></button>
+  </div>
+  <div class="display-panel" id="displayPanel" role="dialog" aria-labelledby="displayTitle" hidden>
+    <h2 id="displayTitle">Display</h2>
+    <div class="display-row">
+      <span id="textSizeLabel">Text size</span>
+      <div class="stepper" role="group" aria-labelledby="textSizeLabel">
+        <button type="button" class="icon-btn" id="textSmaller" aria-label="Smaller text">A−</button>
+        <output id="textSizeValue" aria-live="polite">100%</output>
+        <button type="button" class="icon-btn" id="textBigger" aria-label="Bigger text">A+</button>
+      </div>
+    </div>
+    <div class="size-presets">
+      <button type="button" class="btn btn-secondary" data-size-preset="1" aria-pressed="false">Normal</button>
+      <button type="button" class="btn btn-secondary" data-size-preset="1.5" aria-pressed="false">Projector</button>
+    </div>
+    <p class="muted small">Shortcuts: <kbd>+</kbd> and <kbd>−</kbd> change the size, <kbd>0</kbd> resets it.</p>
+    <hr>
+    <label class="switch"><input type="checkbox" id="editTextToggle"><span>Edit page text</span></label>
+    <p class="muted small">Click any heading or paragraph with a dashed outline and type. Changes are saved in this browser.</p>
+    <button type="button" class="btn btn-ghost" id="resetText" disabled>Undo all text edits</button>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+  <!-- ============ Compare ============ -->
+  <section class="view" id="view-compare" data-view="compare" aria-labelledby="compareTitle">
+    <div class="intro">
+      <div class="intro-copy">
+        <h1 id="compareTitle" tabindex="-1" data-text="compare.title">See where your documents overlap.</h1>
+        <p class="lede" data-text="compare.lede">Paste or drop two to ten texts. TextLens counts every word, compares the frequencies and highlights the passages the texts share, with the maths shown alongside.</p>
+        <div class="intro-actions">
+          <button type="button" class="btn btn-secondary" data-action="load-samples"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Try sample documents</button>
+          <a class="btn btn-ghost" href="#/method">How the score works</a>
+        </div>
+      </div>
+      <figure class="intro-demo" aria-hidden="true">
+        <div class="demo-sheet demo-a">
+          <span class="badge" data-doc="0">A</span>
+          <p>Glaciers store about <mark class="hl">two thirds of the planet's</mark> fresh water, releasing it slowly through <mark class="hl">the warmer summer months</mark>.</p>
+        </div>
+        <div class="demo-sheet demo-b">
+          <span class="badge" data-doc="1">B</span>
+          <p>Ice sheets hold roughly <mark class="hl">two thirds of the planet's</mark> fresh water and melt during <mark class="hl">the warmer summer months</mark> each year.</p>
+        </div>
+        <figcaption data-text="compare.demoCaption">Shared passages are highlighted in both texts.</figcaption>
+      </figure>
+    </div>
+
+    <section class="workspace" aria-labelledby="workspaceTitle">
+      <div class="section-head">
+        <div>
+          <h2 id="workspaceTitle" data-text="compare.documents">Documents</h2>
+          <p class="muted" id="docCountNote">Add at least two documents.</p>
+        </div>
+        <div class="toolbar">
+          <button type="button" class="btn btn-ghost" id="clearBtn"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg>Clear all</button>
+          <button type="button" class="btn btn-secondary" id="importBtn"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Import files</button>
+          <button type="button" class="btn btn-secondary" id="addDocBtn"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Add document</button>
+          <input type="file" id="fileInput" multiple accept=".txt,.md,.markdown,.csv,.html,.htm,.pdf,.docx,text/plain,text/markdown,text/html,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" hidden>
+        </div>
+      </div>
+      <div class="doc-grid" id="docGrid"></div>
+      <div class="analyze-bar">
+        <p class="muted small" id="analyzeHint">Only English letters and digits are counted. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to analyze.</p>
+        <button type="button" class="btn btn-primary btn-lg" id="analyzeBtn"><span class="btn-label">Analyze documents</span></button>
+      </div>
+      <div class="form-error" id="formError" role="alert" hidden></div>
+    </section>
+
+    <section class="recent" id="recentSection" aria-labelledby="recentTitle" hidden>
+      <div class="section-head compact">
+        <h2 id="recentTitle">Recently viewed</h2>
+        <a href="#/reports" class="text-link">All reports</a>
+      </div>
+      <div class="recent-list" id="recentList"></div>
+    </section>
+  </section>
+
+  <!-- ============ Report ============ -->
+  <section class="view" id="view-report" data-view="report" aria-labelledby="reportTitle" hidden>
+    <div class="report-head">
+      <a class="back-link" href="#/compare"><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>Documents</a>
+      <div class="report-head-main">
+        <div>
+          <h1 id="reportTitle" tabindex="-1">Comparison report</h1>
+          <p class="muted" id="reportMeta"></p>
+        </div>
+        <div class="report-actions" id="reportActions">
+          <button type="button" class="btn btn-ghost" data-action="copy-summary"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>Copy summary</button>
+          <div class="menu">
+            <button type="button" class="btn btn-secondary" id="exportBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="exportMenu"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>Export<svg class="icon icon-sm" aria-hidden="true"><use href="#i-down"/></svg></button>
+            <div class="menu-list" id="exportMenu" role="menu" hidden>
+              <button type="button" role="menuitem" data-action="export-json">Report data (.json)</button>
+              <button type="button" role="menuitem" data-action="export-csv">Word counts (.csv)</button>
+              <button type="button" role="menuitem" data-action="print">Print or save as PDF</button>
+            </div>
+          </div>
+          <button type="button" class="icon-btn danger" data-action="delete-report" aria-label="Delete this report" title="Delete this report"><svg class="icon" aria-hidden="true"><use href="#i-trash"/></svg></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="reportLoading" class="report-skeleton" hidden aria-hidden="true">
+      <div class="skeleton sk-band"></div>
+      <div class="sk-row"><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div></div>
+      <div class="skeleton sk-panel"></div>
+    </div>
+
+    <div id="reportError" class="empty-state" hidden>
+      <svg class="icon icon-xl" aria-hidden="true"><use href="#i-alert"/></svg>
+      <h2 id="reportErrorTitle">Report not found</h2>
+      <p id="reportErrorText"></p>
+      <div class="empty-actions"><a class="btn btn-secondary" href="#/reports">Browse reports</a><a class="btn btn-primary" href="#/compare">Compare documents</a></div>
+    </div>
+
+    <div id="reportBody" hidden>
+      <section class="summary" aria-label="Similarity summary">
+        <div class="summary-score">
+          <p class="summary-label">Average similarity, all words</p>
+          <p class="score"><span id="scoreValue">0</span><span class="score-unit">%</span></p>
+          <p class="band-pill" id="bandPill"></p>
+        </div>
+        <div class="summary-scale">
+          <div id="scoreScale"></div>
+          <p class="caveat"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-info"/></svg><span data-text="report.caveat">Similarity measures shared vocabulary, not copying. Read the highlighted passages before drawing conclusions.</span></p>
+        </div>
+      </section>
+
+      <div class="stat-row" id="statRow"></div>
+
+      <div class="tabs" role="tablist" aria-label="Report sections" id="reportTabs">
+        <button type="button" role="tab" id="tab-overview" aria-controls="panel-overview" aria-selected="true">Overview</button>
+        <button type="button" role="tab" id="tab-overlap" aria-controls="panel-overlap" aria-selected="false" tabindex="-1">Overlap viewer</button>
+        <button type="button" role="tab" id="tab-frequency" aria-controls="panel-frequency" aria-selected="false" tabindex="-1">Word frequency</button>
+        <button type="button" role="tab" id="tab-documents" aria-controls="panel-documents" aria-selected="false" tabindex="-1">Documents</button>
+      </div>
+
+      <!-- Overview -->
+      <div class="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0">
+        <div class="overview-grid">
+          <section class="panel" aria-labelledby="insightsTitle">
+            <h2 class="h3" id="insightsTitle" data-text="report.insights">What stands out</h2>
+            <ul class="insights" id="insightList"></ul>
+          </section>
+          <section class="panel" aria-labelledby="pairsTitle">
+            <div class="panel-head">
+              <h2 class="h3" id="pairsTitle">Document pairs</h2>
+              <div class="segmented" role="radiogroup" aria-label="Similarity measure" id="matrixMode">
+                <button type="button" role="radio" aria-checked="true" data-mode="raw">All words</button>
+                <button type="button" role="radio" aria-checked="false" data-mode="content">Content words</button>
+                <button type="button" role="radio" aria-checked="false" data-mode="phrase">Word sequences</button>
+              </div>
+            </div>
+            <div id="pairsView"></div>
+          </section>
+        </div>
+        <div class="overview-grid">
+          <section class="panel" aria-labelledby="commonTitle">
+            <div class="panel-head">
+              <h2 class="h3" id="commonTitle">Words in every document <span class="count" id="commonCount">0</span></h2>
+              <label class="switch"><input type="checkbox" id="commonStopToggle" checked><span>Hide stop words</span></label>
+            </div>
+            <div class="chips" id="commonWords"></div>
+          </section>
+          <section class="panel" aria-labelledby="phraseTitle">
+            <div class="panel-head">
+              <h2 class="h3" id="phraseTitle">Two-word phrases in every document <span class="count" id="phraseCount">0</span></h2>
+            </div>
+            <div class="chips" id="sharedPhrases"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Overlap viewer -->
+      <div class="tab-panel" role="tabpanel" id="panel-overlap" aria-labelledby="tab-overlap" tabindex="0" hidden>
+        <div class="panel">
+          <div class="viewer-controls">
+            <div class="pair-pick" id="overlapPairPick">
+              <label><span class="sr-only">Left document</span><select id="overlapLeft"></select></label>
+              <span class="vs">with</span>
+              <label><span class="sr-only">Right document</span><select id="overlapRight"></select></label>
+            </div>
+            <label class="range">
+              <span>Shortest match <output id="minMatchOut" for="minMatch">4 words</output></span>
+              <input type="range" id="minMatch" min="2" max="12" step="1" value="4">
+            </label>
+          </div>
+          <div class="viewer-stats" id="overlapStats"></div>
+          <div class="viewer" id="overlapViewer"></div>
+          <div id="passageListWrap" hidden>
+            <h2 class="list-title">Longest word-for-word matches</h2>
+            <ol class="passages" id="passageList"></ol>
+          </div>
+        </div>
+      </div>
+
+      <!-- Word frequency -->
+      <div class="tab-panel" role="tabpanel" id="panel-frequency" aria-labelledby="tab-frequency" tabindex="0" hidden>
+        <div class="panel">
+          <div class="freq-controls">
+            <div class="pair-pick">
+              <label><span class="sr-only">First document</span><select id="freqLeft"></select></label>
+              <span class="vs">with</span>
+              <label><span class="sr-only">Second document</span><select id="freqRight"></select></label>
+            </div>
+            <label class="search">
+              <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+              <span class="sr-only">Filter words</span>
+              <input type="search" id="freqSearch" placeholder="Filter words" autocomplete="off" spellcheck="false">
+            </label>
+            <div class="segmented" role="radiogroup" aria-label="Which words" id="freqScope">
+              <button type="button" role="radio" aria-checked="true" data-scope="all">All</button>
+              <button type="button" role="radio" aria-checked="false" data-scope="both">In both</button>
+              <button type="button" role="radio" aria-checked="false" data-scope="left">Only left</button>
+              <button type="button" role="radio" aria-checked="false" data-scope="right">Only right</button>
+            </div>
+            <label class="switch"><input type="checkbox" id="freqStopToggle"><span>Hide stop words</span></label>
+          </div>
+          <div class="table-wrap">
+            <table class="freq-table">
+              <caption class="sr-only">Word counts for the selected pair of documents</caption>
+              <thead>
+                <tr>
+                  <th scope="col" aria-sort="none"><button type="button" data-sort="word">Word</button></th>
+                  <th scope="col" class="num" aria-sort="none"><button type="button" data-sort="left" id="freqColLeft">Left</button></th>
+                  <th scope="col" class="bars-col"><span class="sr-only">Comparison bars</span></th>
+                  <th scope="col" class="num" aria-sort="none"><button type="button" data-sort="right" id="freqColRight">Right</button></th>
+                  <th scope="col" class="num" aria-sort="descending"><button type="button" data-sort="difference">Difference</button></th>
+                </tr>
+              </thead>
+              <tbody id="freqRows"></tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <p class="muted small" id="freqShowing"></p>
+            <button type="button" class="btn btn-secondary" id="freqMore" hidden>Show 50 more</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Documents -->
+      <div class="tab-panel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents" tabindex="0" hidden>
+        <div class="panel-head standalone">
+          <p class="muted">Most frequent words in each document.</p>
+          <label class="switch"><input type="checkbox" id="docsStopToggle" checked><span>Hide stop words</span></label>
+        </div>
+        <div class="doc-stats" id="docStats"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Reports ============ -->
+  <section class="view" id="view-reports" data-view="reports" aria-labelledby="reportsTitle" hidden>
+    <div class="section-head page">
+      <div>
+        <h1 id="reportsTitle" tabindex="-1" data-text="reports.title">Saved reports</h1>
+        <p class="muted">Every comparison is saved on the server in <code>data/reports.json</code>.</p>
+      </div>
+      <button type="button" class="btn btn-secondary" id="refreshReports"><svg class="icon" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh</button>
+    </div>
+
+    <div id="historyLoading" aria-hidden="true">
+      <div class="sk-row"><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div><div class="skeleton sk-tile"></div></div>
+      <div class="skeleton sk-chart"></div>
+      <div class="skeleton sk-line"></div><div class="skeleton sk-line"></div><div class="skeleton sk-line"></div>
+    </div>
+
+    <div id="historyError" class="empty-state" hidden>
+      <svg class="icon icon-xl" aria-hidden="true"><use href="#i-alert"/></svg>
+      <h2>Saved reports didn't load</h2>
+      <p id="historyErrorText"></p>
+      <div class="empty-actions"><button type="button" class="btn btn-primary" data-action="retry-history">Try again</button></div>
+    </div>
+
+    <div id="historyEmpty" class="empty-state" hidden>
+      <svg class="icon icon-xl" aria-hidden="true"><use href="#i-reports"/></svg>
+      <h2>No reports yet</h2>
+      <p>Run a comparison and it will appear here, ready to reopen, search and export.</p>
+      <div class="empty-actions"><button type="button" class="btn btn-secondary" data-action="load-samples">Try sample documents</button><a class="btn btn-primary" href="#/compare">Compare documents</a></div>
+    </div>
+
+    <div id="historyBody" hidden>
+      <div class="stat-row" id="historyStats"></div>
+      <section class="panel" aria-labelledby="trendTitle">
+        <div class="panel-head">
+          <h2 class="h3" id="trendTitle">Similarity over time</h2>
+          <p class="muted small" id="trendNote"></p>
+        </div>
+        <div id="trendChart" class="trend"></div>
+      </section>
+
+      <div class="history-toolbar">
+        <label class="search grow">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <span class="sr-only">Search reports</span>
+          <input type="search" id="historySearch" placeholder="Search by document name, report ID or shared word" autocomplete="off">
+        </label>
+        <div class="segmented" role="radiogroup" aria-label="Similarity band" id="bandFilter">
+          <button type="button" role="radio" aria-checked="true" data-band="all">All</button>
+          <button type="button" role="radio" aria-checked="false" data-band="high">High</button>
+          <button type="button" role="radio" aria-checked="false" data-band="moderate">Moderate</button>
+          <button type="button" role="radio" aria-checked="false" data-band="low">Low</button>
+        </div>
+        <label class="select-label"><span class="sr-only">Sort reports</span>
+          <select id="historySort">
+            <option value="newest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="highest">Highest similarity</option>
+            <option value="lowest">Lowest similarity</option>
+            <option value="docs">Most documents</option>
+          </select>
+        </label>
+      </div>
+      <p class="muted small" id="historyCount" aria-live="polite"></p>
+      <ul class="history-list" id="historyList"></ul>
+      <div class="empty-state slim" id="historyNoMatch" hidden>
+        <p>No reports match these filters.</p>
+        <button type="button" class="btn btn-secondary" data-action="clear-history-filters">Clear filters</button>
+      </div>
+      <div class="table-foot"><button type="button" class="btn btn-secondary" id="historyMore" hidden>Show more</button></div>
+      <p class="local-note muted small" id="localNote"></p>
+    </div>
+  </section>
+
+  <!-- ============ Evaluate ============ -->
+  <section class="view" id="view-evaluate" data-view="evaluate" aria-labelledby="evaluateTitle" hidden>
+    <div class="section-head page">
+      <div>
+        <h1 id="evaluateTitle" tabindex="-1" data-text="evaluate.title">Measure accuracy</h1>
+        <p class="muted eval-lede" data-text="evaluate.lede">Test how well each similarity measure tells copied pairs apart from independent ones, using pairs whose answer you already know.</p>
+      </div>
+    </div>
+
+    <section class="panel eval-data" aria-labelledby="evalDataTitle">
+      <h2 class="h3" id="evalDataTitle">Labelled pairs</h2>
+      <p class="muted small">Each pair is two texts and a label: <strong>1</strong> if the second text copies or paraphrases the first, <strong>0</strong> if it doesn’t. A CSV file needs the columns <code>first</code>, <code>second</code> and <code>label</code>.</p>
+      <div class="toolbar">
+        <button type="button" class="btn btn-secondary" id="evalSample"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>Use sample pairs</button>
+        <button type="button" class="btn btn-secondary" id="evalUpload"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Upload CSV</button>
+        <button type="button" class="btn btn-ghost" id="evalTemplate"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>CSV template</button>
+        <input type="file" id="evalFile" accept=".csv,text/csv" hidden>
+      </div>
+      <p class="eval-status" id="evalStatus" aria-live="polite">No pairs loaded yet.</p>
+      <div class="form-error" id="evalError" role="alert" hidden></div>
+      <div><button type="button" class="btn btn-primary btn-lg" id="evalRun" disabled><span class="btn-label">Run evaluation</span></button></div>
+    </section>
+
+    <div id="evalResults" hidden>
+      <section class="panel" aria-labelledby="evalCompareTitle">
+        <h2 class="h3" id="evalCompareTitle">Which measure separates best?</h2>
+        <div class="table-wrap plain">
+          <table class="eval-compare">
+            <thead><tr><th scope="col">Measure</th><th scope="col" class="num">Area under ROC</th><th scope="col" class="num">Best threshold</th><th scope="col" class="num">F1 there</th><th scope="col" class="num">Accuracy there</th></tr></thead>
+            <tbody id="evalCompareRows"></tbody>
+          </table>
+        </div>
+        <p class="muted small" id="evalBestNote"></p>
+      </section>
+
+      <div class="eval-grid">
+        <section class="panel" aria-labelledby="evalThresholdTitle">
+          <div class="panel-head">
+            <h2 class="h3" id="evalThresholdTitle">At your threshold</h2>
+            <div class="segmented" role="radiogroup" aria-label="Similarity measure" id="evalMeasure">
+              <button type="button" role="radio" aria-checked="true" data-measure="similarity">All words</button>
+              <button type="button" role="radio" aria-checked="false" data-measure="contentSimilarity">Content words</button>
+              <button type="button" role="radio" aria-checked="false" data-measure="phraseSimilarity">Word sequences</button>
+            </div>
+          </div>
+          <label class="range">
+            <span>Flag pairs scoring at least <output id="evalThresholdOut" for="evalThreshold">50%</output></span>
+            <input type="range" id="evalThreshold" min="0" max="100" step="any" value="50">
+          </label>
+          <button type="button" class="btn btn-ghost eval-best" id="evalUseBest">Use the best threshold for this measure</button>
+          <div class="stat-row compact" id="evalMetrics"></div>
+          <table class="confusion" aria-label="Confusion matrix">
+            <thead><tr><td></td><th scope="col">Really copied</th><th scope="col">Not copied</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Flagged</th><td id="cmTp"></td><td id="cmFp"></td></tr>
+              <tr><th scope="row">Not flagged</th><td id="cmFn"></td><td id="cmTn"></td></tr>
+            </tbody>
+          </table>
+        </section>
+        <section class="panel" aria-labelledby="evalRocTitle">
+          <h2 class="h3" id="evalRocTitle">ROC curve</h2>
+          <p class="muted small">Each point is one threshold: how many copied pairs it catches against how many independent pairs it wrongly flags. Curves closer to the top left are better.</p>
+          <div id="rocChart" class="roc"></div>
+          <ul class="legend" id="rocLegend"></ul>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="evalPairsTitle">
+        <div class="panel-head">
+          <h2 class="h3" id="evalPairsTitle">Every pair</h2>
+          <label class="switch"><input type="checkbox" id="evalOnlyMistakes"><span>Only mistakes</span></label>
+        </div>
+        <div class="table-wrap" tabindex="0" role="region" aria-labelledby="evalPairsTitle">
+          <table class="eval-pairs">
+            <thead><tr><th scope="col" class="num">#</th><th scope="col">Pair</th><th scope="col">Label</th><th scope="col" class="num">All words</th><th scope="col" class="num">Content</th><th scope="col" class="num">Sequences</th><th scope="col">Result</th></tr></thead>
+            <tbody id="evalPairRows"></tbody>
+          </table>
+        </div>
+      </section>
+      <p class="caveat eval-caveat"><svg class="icon icon-sm" aria-hidden="true"><use href="#i-info"/></svg><span data-text="evaluate.caveat">Choosing the threshold on the same pairs you report on makes the results look better than they are. Pick it on one set of pairs and report the numbers on another.</span></p>
+    </div>
+  </section>
+
+  <!-- ============ Method ============ -->
+  <section class="view" id="view-method" data-view="method" aria-labelledby="methodTitle" hidden>
+    <div class="method">
+      <h1 id="methodTitle" tabindex="-1" data-text="method.title">How TextLens compares documents</h1>
+      <p class="lede" data-text="method.lede">Every number in a report comes from counting words. Nothing is sent outside your server, and there is no machine learning or external database involved.</p>
+
+      <ol class="steps">
+        <li><h2 class="h3" data-text="method.step1">Normalize</h2><p data-text="method.step1Text">Lowercase the text and replace everything except letters a–z, digits and spaces with a space.</p></li>
+        <li><h2 class="h3" data-text="method.step2">Tokenize</h2><p>Split the normalized text into words. <q>It's</q> becomes <q>it</q> and <q>s</q>.</p></li>
+        <li><h2 class="h3" data-text="method.step3">Count</h2><p>Build a word-to-frequency map for each document with a <code>HashMap</code>.</p></li>
+        <li><h2 class="h3" data-text="method.step4">Compare</h2><p data-text="method.step4Text">Intersect vocabularies, find shared two-word phrases and compute cosine similarity for each pair.</p></li>
+      </ol>
+
+      <section class="panel tokenizer" aria-labelledby="tokenizerTitle">
+        <h2 class="h3" id="tokenizerTitle" data-text="method.tokenizer">Try the tokenizer</h2>
+        <label for="tokenizerInput" class="muted small">Type a sentence to see the words TextLens would count. Stop words are shown faded.</label>
+        <input type="text" id="tokenizerInput" value="It's the Water-Cycle: 97% of Earth's water is salty!" autocomplete="off" spellcheck="false">
+        <div class="chips" id="tokenizerOut" aria-live="polite"></div>
+      </section>
+
+      <div class="method-grid">
+        <section class="panel">
+          <h2 class="h3" data-text="method.cosine">Cosine similarity</h2>
+          <p class="formula">similarity(A, B) = (A · B) ÷ (‖A‖ × ‖B‖) × 100</p>
+          <p>A and B are word-frequency vectors. The score ignores word order and document length: two texts that use the same words in the same proportions score 100%. With three or more documents, the headline score is the average over every pair.</p>
+        </section>
+        <section class="panel">
+          <h2 class="h3" data-text="method.measures">Three measures</h2>
+          <p><strong>All words</strong> is the original Phase&nbsp;1 score. Common function words such as <q>the</q>, <q>of</q> and <q>and</q> dominate it, so even unrelated English texts can score highly. In the sample documents, the honeybee text shares no topic with the heat-island texts and still scores about 50% against them.</p>
+          <p><strong>Content words</strong> repeats the calculation after removing a fixed list of stop words, so it follows shared subject matter.</p>
+          <p><strong>Word sequences</strong> compares every run of three words (Jaccard similarity: shared runs divided by all distinct runs). It is the only measure that notices word order, so it rewards copy-paste and drops sharply for paraphrase.</p>
+          <p>Which measure works best depends on your data. The <a href="#/evaluate">Evaluate</a> page measures it on labelled pairs.</p>
+        </section>
+        <section class="panel">
+          <h2 class="h3" data-text="method.bands">Overlap bands</h2>
+          <ul class="band-list" id="bandList"></ul>
+          <p class="muted small">These cut-offs are display conventions chosen for this project, not validated thresholds. Change them in <code>js/lib/analysis.js</code>.</p>
+        </section>
+        <section class="panel">
+          <h2 class="h3" data-text="method.limits">Limits worth knowing</h2>
+          <ul class="plain">
+            <li data-text="method.limit1">Paraphrasing with synonyms lowers the score even when ideas are copied.</li>
+            <li data-text="method.limit2">Very short texts give unstable scores.</li>
+            <li data-text="method.limit3">Only English letters and digits are counted. Text in other scripts has no searchable words.</li>
+            <li data-text="method.limit4">A high score is a reason to read closely, never a verdict.</li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="privacyTitle">
+        <h2 class="h3" id="privacyTitle" data-text="method.privacy">Where your data lives</h2>
+        <p>Reports, including word counts but not the original text, are saved on the server in <code>data/reports.json</code>. To power the overlap viewer, this browser keeps the original text of your 10 most recent comparisons, plus your current draft. Nothing else leaves your machine.</p>
+        <button type="button" class="btn btn-secondary" data-action="clear-local">Clear texts stored in this browser</button>
+      </section>
+    </div>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <span data-text="footer.left">TextLens, plagiarism detection using word frequency</span>
+  <span data-text="footer.right">Java 8, Spring Boot, HTML, CSS and JavaScript</span>
+</footer>
+
+<div class="toasts" id="toasts" aria-live="polite" aria-atomic="false"></div>
+<div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+<dialog class="dialog" id="shortcutsDialog" aria-labelledby="shortcutsTitle">
+  <div class="dialog-head">
+    <h2 id="shortcutsTitle">Keyboard shortcuts</h2>
+    <button type="button" class="icon-btn" data-close aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+  </div>
+  <dl class="shortcuts">
+    <div><dt><kbd>Ctrl</kbd> + <kbd>Enter</kbd></dt><dd>Analyze documents</dd></div>
+    <div><dt><kbd>N</kbd></dt><dd>Add a document</dd></div>
+    <div><dt><kbd>C</kbd></dt><dd>Go to Compare</dd></div>
+    <div><dt><kbd>R</kbd></dt><dd>Go to Reports</dd></div>
+    <div><dt><kbd>E</kbd></dt><dd>Go to Evaluate</dd></div>
+    <div><dt><kbd>/</kbd></dt><dd>Search reports</dd></div>
+    <div><dt><kbd>1</kbd> to <kbd>4</kbd></dt><dd>Switch report tab</dd></div>
+    <div><dt><kbd>D</kbd></dt><dd>Switch light or dark theme</dd></div>
+    <div><dt><kbd>+</kbd> / <kbd>−</kbd> / <kbd>0</kbd></dt><dd>Bigger, smaller or normal text</dd></div>
+    <div><dt><kbd>?</kbd></dt><dd>Show this list</dd></div>
+    <div><dt><kbd>Esc</kbd></dt><dd>Close a dialog or menu</dd></div>
+  </dl>
+  <p class="muted small">On a Mac, use <kbd>⌘</kbd> instead of <kbd>Ctrl</kbd>. Single-key shortcuts are off while you type in a field.</p>
+</dialog>
+
+<dialog class="dialog" id="confirmDialog" aria-labelledby="confirmTitle">
+  <form method="dialog">
+    <h2 id="confirmTitle">Are you sure?</h2>
+    <p id="confirmText"></p>
+    <div class="dialog-actions">
+      <button type="submit" class="btn btn-ghost" value="cancel">Cancel</button>
+      <button type="submit" class="btn btn-primary" value="confirm" id="confirmOk">Confirm</button>
+    </div>
+  </form>
+</dialog>
+
+<template id="docCardTemplate">
+  <article class="doc-card">
+    <header class="doc-head">
+      <span class="badge" aria-hidden="true"></span>
+      <label class="doc-name-label"><span class="sr-only">Document name</span>
+        <input class="doc-name" type="text" maxlength="80" autocomplete="off" spellcheck="false">
+      </label>
+      <button type="button" class="icon-btn subtle doc-open" title="Open a text file"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg></button>
+      <button type="button" class="icon-btn subtle doc-remove"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+    </header>
+    <label class="doc-body"><span class="sr-only">Document text</span>
+      <textarea class="doc-content" placeholder="Paste text here, or drop a .txt, .pdf or .docx file onto this card." spellcheck="false"></textarea>
+    </label>
+    <footer class="doc-foot">
+      <span class="doc-words">0 words</span>
+      <span class="doc-chars">0 characters</span>
+      <span class="doc-read"></span>
+    </footer>
+    <p class="doc-error" role="alert" hidden></p>
+    <div class="drop-hint" aria-hidden="true"><svg class="icon" aria-hidden="true"><use href="#i-upload"/></svg>Drop to import</div>
+  </article>
+</template>
+
+<script type="module" th:src="@{/js/app.js?v=2.2}" src="/js/app.js?v=2.2"></script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+/* Print / save-as-PDF layout for the report view. */
+@page { margin: 16mm 14mm; }
+
+:root, :root[data-theme="dark"] {
+  color-scheme: light;
+  --paper: #fff; --sheet: #fff; --sheet-2: #f6f8fb; --sheet-3: #eaeef4;
+  --ink: #000; --ink-2: #333; --ink-3: #555; --rule: #ccc; --rule-strong: #999; --on-ink: #fff;
+  --tabbar-h: 0px;
+}
+body { background: #fff; font-size: 11pt; padding: 0; }
+.appbar, .nav, .site-footer, .toasts, .tooltip, .skip-link, dialog,
+.report-actions, .back-link, .tabs, .viewer-controls, .freq-controls, .table-foot,
+.panel-head .switch, .panel-head .segmented, .insight-action, .chip.more, #passageListWrap,
+#view-compare, #view-reports, #view-method { display: none !important; }
+
+main { max-width: none; padding: 0; }
+.view, .tab-panel { animation: none !important; }
+.tab-panel[hidden] { display: block !important; }
+.tab-panel { padding-top: 12pt; break-inside: auto; }
+#panel-overlap .viewer { grid-template-columns: 1fr 1fr; }
+.pane-text { max-height: none; overflow: visible; font-size: 10pt; }
+.table-wrap { max-height: none; overflow: visible; border: 0; }
+thead th { position: static; }
+.summary, .panel, .stat, .doc-stat-card, .pane { box-shadow: none !important; break-inside: avoid; }
+.overview-grid, .method-grid { grid-template-columns: 1fr 1fr; }
+.stat-row { grid-template-columns: repeat(4, 1fr); }
+.hl { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.badge, .matrix-cell, .bb span, .bar-row .fill, .meter > span, .band-pill { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.report-head { padding-top: 0; }
+.report-head-main { margin: 0 0 12pt; }
+.report-head-main h1 { font-size: 20pt; }
+.score { font-size: 40pt; }
+a { text-decoration: none; }
